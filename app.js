@@ -191,7 +191,7 @@
   var EDITABLE = {
     'ip-restriction': 1, 'ip-addresses': 1,
     'reminder-email': 1, 'inv-when': 1, 'inv-datetime': 1, 'reminder-offset': 1, 'actions-inv': 1, 'actions-rem': 1,
-    'shortlisting-criteria': 1, 'passing-mark': 1, 'top-candidates': 1, 'submission-report': 1, 'review-window': 1
+    'submission-report': 1, 'review-window': 1
   };
   function lockPublished() {
     app.querySelectorAll('[data-setting]').forEach(function (row) {
@@ -396,7 +396,7 @@
     h += block(toggleRow('ip-restriction', 'IP Address Restriction') + ip);
     h += '</div>';
     var ipValid = !(state.on['ip-restriction'] && state.ips.length === 0);
-    return h + footer('proc', procDirty() ? ['IP Address Restriction'] : [], ipValid, 'Update Proctoring Settings');
+    return h + footer('proc', procDirty() ? ['IP Address Restriction'] : [], ipValid, 'Update IP Address');
   }
 
   function comms() {
