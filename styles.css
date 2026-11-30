@@ -269,3 +269,10 @@ button{cursor:pointer}
 
 
 .menu-list.is-up{top:auto;bottom:calc(100% + 4px)}
+
+/* published state: locked settings */
+.row.is-disabled .switch input:disabled+.switch-ui,.nested-row.is-disabled .switch input:disabled+.switch-ui{opacity:.6}
+.row.is-disabled .choice,.nested-row.is-disabled .choice{cursor:default}
+.templates.is-locked .template{cursor:default}
+.templates.is-locked .template:not([aria-pressed=true]){opacity:.6}
+.switch.is-locked{opacity:.6}

@@ -101,6 +101,9 @@
     remHours: 0,
     remMinutes: 5,
     saved: { invWhen: 'immediately', invDateTime: '', remHours: 0, remMinutes: 5 },
+    savedProc: { ipOn: false, ips: '' },
+    savedRes: { shortlist: 'No Criteria', passingMark: 5, topCandidates: 5, report: 'No Review', reviewStart: '', reviewEnd: '' },
+    flash: null,
     events: { start: false, end: false },
     services: [],
     menuOpen: false
@@ -183,6 +186,63 @@
     return names;
   }
   var flashTimer = null;
+
+  /* Published state: only these settings can still be changed. Everything else is locked. */
+  var EDITABLE = {
+    'ip-restriction': 1, 'ip-addresses': 1,
+    'reminder-email': 1, 'inv-when': 1, 'inv-datetime': 1, 'reminder-offset': 1, 'actions-inv': 1, 'actions-rem': 1,
+    'shortlisting-criteria': 1, 'passing-mark': 1, 'top-candidates': 1, 'submission-report': 1, 'review-window': 1
+  };
+  function lockPublished() {
+    app.querySelectorAll('[data-setting]').forEach(function (row) {
+      if (EDITABLE[row.dataset.setting]) return;
+      row.classList.add('is-disabled');
+      row.querySelectorAll('input, button:not(.info-btn)').forEach(function (c) { c.disabled = true; });
+    });
+    app.querySelectorAll('.template').forEach(function (b) { b.disabled = true; });
+    var tpl = app.querySelector('.templates');
+    if (tpl) tpl.classList.add('is-locked');
+    var master = app.querySelector('#control-proctoring-enabled');
+    if (master) { master.disabled = true; master.closest('.switch').classList.add('is-locked'); }
+  }
+
+  /* Proctoring: IP Address Restriction */
+  function procDirty() {
+    return !!state.on['ip-restriction'] !== state.savedProc.ipOn || state.ips.join(',') !== state.savedProc.ips;
+  }
+  /* Results & Review: Shortlisting Criteria + Submission Report */
+  function shortlistDirty() {
+    var r = state.savedRes;
+    if (state.shortlist !== r.shortlist) return true;
+    if (state.shortlist === 'Passing Marks') return state.passingMark !== r.passingMark;
+    if (state.shortlist === 'Top Candidates') return state.topCandidates !== r.topCandidates;
+    return false;
+  }
+  function reportDirty() {
+    var r = state.savedRes;
+    if (state.report !== r.report) return true;
+    return state.report === 'After Exam Ends' && (state.reviewStart !== r.reviewStart || state.reviewEnd !== r.reviewEnd);
+  }
+  function reviewWindowError() {
+    if (state.report === 'After Exam Ends' && state.reviewStart && state.reviewEnd &&
+        new Date(state.reviewEnd).getTime() <= new Date(state.reviewStart).getTime()) {
+      return 'End date & time must be after the start.';
+    }
+    return '';
+  }
+
+  /* Shared footer: unsaved note + primary CTA, or a 3-second confirmation after saving */
+  var CHECK_CIRCLE = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><circle cx="8" cy="8" r="7" fill="currentColor"/><path d="M5 8.2 7 10.2 11 6" stroke="#fff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  function footer(which, names, valid, label) {
+    if (names.length) {
+      return '<div class="panel-actions"><p class="unsaved-note">Unsaved changes in ' + names.join(' and ') + '</p>' +
+        '<button type="button" class="primary-btn" data-update="' + which + '"' + (valid ? '' : ' disabled') + '>' + label + '</button></div>';
+    }
+    if (state.flash && state.flash.which === which) {
+      return '<div class="panel-actions is-success" role="status" aria-live="polite"><p class="saved-note">' + CHECK_CIRCLE + esc(state.flash.text) + '</p></div>';
+    }
+    return '';
+  }
   function remDirty() { return state.remHours !== state.saved.remHours || state.remMinutes !== state.saved.remMinutes; }
   function slug(s) {
     return String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
@@ -334,7 +394,9 @@
         (chips ? '<ul class="ip-chips">' + chips + '</ul>' : '') + '</div></div></div>';
     }
     h += block(toggleRow('ip-restriction', 'IP Address Restriction') + ip);
-    return h + '</div>';
+    h += '</div>';
+    var ipValid = !(state.on['ip-restriction'] && state.ips.length === 0);
+    return h + footer('proc', procDirty() ? ['IP Address Restriction'] : [], ipValid, 'Update Proctoring Settings');
   }
 
   function comms() {
@@ -393,14 +455,7 @@
     var invOn = !!o['invitation-email'], remOn = !!o['reminder-email'];
     var dirty = (invOn && invDirty()) || (remOn && remDirty());
     var valid = !(invOn && (err || (state.invWhen === 'schedule' && !state.invDateTime)));
-    if (dirty) {
-      h += '<div class="panel-actions"><p class="unsaved-note">Unsaved changes in ' + dirtyNames().join(' and ') + '</p>' +
-        '<button type="button" class="primary-btn" data-update' + (valid ? '' : ' disabled') + '>Update Email Settings</button></div>';
-    } else if (state.flash) {
-      h += '<div class="panel-actions is-success" role="status" aria-live="polite"><p class="saved-note">' +
-        '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><circle cx="8" cy="8" r="7" fill="currentColor"/><path d="M5 8.2 7 10.2 11 6" stroke="#fff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>' +
-        esc(state.flash) + '</p></div>';
-    }
+    h += footer('comms', dirty ? dirtyNames() : [], valid, 'Update Email Settings');
     return h;
   }
 
@@ -423,11 +478,17 @@
         '<div class="controls"><div class="date-range" role="group" aria-label="Show Correct Answer During Review">' +
         dateField('id="control-review-window" data-date="start"', 'Review window start', state.reviewStart) +
         '<span class="date-arrow" aria-hidden="true">' + ARROW + '</span>' +
-        dateField('data-date="end"', 'Review window end', state.reviewEnd) + '</div></div></div></div>';
+        dateField('data-date="end"', 'Review window end', state.reviewEnd, !!reviewWindowError()) + '</div>' +
+        (reviewWindowError() ? '<p class="field-error" role="alert">' + reviewWindowError() + '</p>' : '') + '</div></div></div>';
     }
     h += block(radioGroup('submission-report', '', 'Submission Report', ['No Review', 'After Attempt', 'After Exam Ends'], state.report) + win);
     h += block(radioGroup('stats-visibility', '', 'Candidate Statistics Visibility', ['Private', 'Public'], state.stats));
-    return h + '</div>';
+    h += '</div>';
+    var names = [];
+    if (shortlistDirty()) names.push('Shortlisting Criteria');
+    if (reportDirty()) names.push('Submission Report');
+    var resValid = !(state.report === 'After Exam Ends' && (!state.reviewStart || !state.reviewEnd || reviewWindowError()));
+    return h + footer('res', names, resValid, 'Update Results Settings');
   }
 
   function candidate() {
@@ -505,6 +566,7 @@
       '<div class="main"><div id="advanced-panel" role="tabpanel" aria-labelledby="' + state.tab + '"><div class="panel-height-inner">' +
       header + body + '</div></div></div></form>';
 
+    lockPublished();
     var main = app.querySelector('.main');
     if (main) main.scrollTop = prevScroll;
     lastTab = state.tab;
@@ -590,16 +652,28 @@
 
     if ((el = t.closest('[data-update]'))) {
       if (el.disabled) return;
-      var names = dirtyNames();
-      state.saved = { invWhen: state.invWhen, invDateTime: state.invDateTime, remHours: state.remHours, remMinutes: state.remMinutes };
-      state.flash = names.join(' and ') + ' settings updated';
+      var which = el.dataset.update, saved;
+      if (which === 'comms') {
+        saved = dirtyNames();
+        state.saved = { invWhen: state.invWhen, invDateTime: state.invDateTime, remHours: state.remHours, remMinutes: state.remMinutes };
+      } else if (which === 'proc') {
+        saved = ['IP Address Restriction'];
+        state.savedProc = { ipOn: !!state.on['ip-restriction'], ips: state.ips.join(',') };
+      } else {
+        saved = [];
+        if (shortlistDirty()) saved.push('Shortlisting Criteria');
+        if (reportDirty()) saved.push('Submission Report');
+        state.savedRes = { shortlist: state.shortlist, passingMark: state.passingMark, topCandidates: state.topCandidates,
+          report: state.report, reviewStart: state.reviewStart, reviewEnd: state.reviewEnd };
+      }
+      state.flash = { which: which, text: saved.join(' and ') + ' settings updated' };
       clearTimeout(flashTimer);
-      flashTimer = setTimeout(function () { state.flash = null; if (state.tab === 'tab-comms') render(); }, 3000);
+      flashTimer = setTimeout(function () { state.flash = null; render(); }, 3000);
       return render();
     }
     if (t.closest('[data-collapse]')) { state.collapsed = !state.collapsed; hideTip(); return render('x-none'); }
     if ((el = t.closest('[role=tab]'))) { state.tab = el.id; state.menuOpen = false; return render(); }
-    if ((el = t.closest('.template'))) { applyPreset(el.dataset.template); return render(); }
+    if ((el = t.closest('.template'))) { if (el.disabled) return; applyPreset(el.dataset.template); return render(); }
 
     if ((el = t.closest('.info-btn'))) { showTip(el); return; }
 
